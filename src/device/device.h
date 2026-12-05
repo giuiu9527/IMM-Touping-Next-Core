@@ -23,6 +23,7 @@ class IDecoder;
 class FileHandler;
 class Demuxer;
 class AudioDemuxer;
+class AudioPlayer;
 class VideoForm;
 class Controller;
 struct AVFrame;
@@ -77,6 +78,10 @@ public:
     void installApkRequest(const QString &apkFile) override;
     bool startRecording(const QString &fileName, const QString &format = "mp4") override;
     void stopRecording() override;
+    void setAudioPlaybackEnabled(bool enabled) override;
+    bool isAudioPlaybackEnabled() const override;
+    void setAudioPlaybackVolume(qreal volume) override;
+    bool hasAudioStream() const override;
 
     void screenshot() override;
     void screenshot(const QString &saveDir) override;
@@ -108,6 +113,7 @@ private:
     QPointer<FileHandler> m_fileHandler;
     QPointer<Demuxer> m_stream;
     QPointer<AudioDemuxer> m_audioStream;
+    QPointer<AudioPlayer> m_audioPlayer;
     QPointer<Recorder> m_recorder;
     // getFrame/getConfigFrame run in the demuxer thread, while the IMM UI/API
     // starts and stops a recorder in the GUI thread.  Keep the hand-off

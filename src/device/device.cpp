@@ -14,6 +14,7 @@
 #include "server.h"
 #include "demuxer.h"
 #include "audiodemuxer.h"
+#include "audioplayer.h"
 
 namespace qsc {
 
@@ -82,6 +83,7 @@ Device::Device(DeviceParams params, QObject *parent) : IDevice(parent), m_params
 
     m_stream = new Demuxer(this);
     m_audioStream = new AudioDemuxer(this);
+    m_audioPlayer = new AudioPlayer(this);
 
     m_server = new Server(this);
     if (m_params.recordFile && !m_params.recordPath.trimmed().isEmpty()) {
@@ -246,16 +248,21 @@ void Device::initSignals()
         // AudioDemuxer lives in its own thread.  Use a direct callback so the
         // packet remains valid until it has been copied into the recorder.
         connect(m_audioStream, &AudioDemuxer::getAudioPacket, this, [this](AVPacket *packet, bool config, AVCodecID codec) {
-            QMutexLocker locker(&m_recorderMutex);
-            m_audioCodec = codec;
-            if (config) {
-                if (m_lastAudioConfigPacket) {
-                    av_packet_free(&m_lastAudioConfigPacket);
+            {
+                QMutexLocker locker(&m_recorderMutex);
+                m_audioCodec = codec;
+                if (config) {
+                    if (m_lastAudioConfigPacket) {
+                        av_packet_free(&m_lastAudioConfigPacket);
+                    }
+                    m_lastAudioConfigPacket = av_packet_clone(packet);
                 }
-                m_lastAudioConfigPacket = av_packet_clone(packet);
+                if (m_recorder && !m_recorder->pushAudio(packet)) {
+                    qCritical("Could not send audio packet to recorder");
+                }
             }
-            if (m_recorder && !m_recorder->pushAudio(packet)) {
-                qCritical("Could not send audio packet to recorder");
+            if (m_audioPlayer) {
+                m_audioPlayer->pushPacket(packet, config, codec);
             }
         }, Qt::DirectConnection);
     }
@@ -503,6 +510,9 @@ void Device::disconnectDevice()
     }
     if (m_audioStream) {
         m_audioStream->stopDecode();
+    }
+    if (m_audioPlayer) {
+        m_audioPlayer->close();
     }
 
     // server must stop before decoder, because decoder block main thread
@@ -985,6 +995,30 @@ bool Device::saveFrame(int width, int height, uint8_t* dataRGB32, const QString 
 
     qInfo() << "screenshot save to " << absFilePath;
     return true;
+}
+
+void Device::setAudioPlaybackEnabled(bool enabled)
+{
+    if (m_audioPlayer) {
+        m_audioPlayer->setEnabled(enabled);
+    }
+}
+
+bool Device::isAudioPlaybackEnabled() const
+{
+    return m_audioPlayer && m_audioPlayer->isEnabled();
+}
+
+void Device::setAudioPlaybackVolume(qreal volume)
+{
+    if (m_audioPlayer) {
+        m_audioPlayer->setVolume(volume);
+    }
+}
+
+bool Device::hasAudioStream() const
+{
+    return m_params.recordAudio;
 }
 
 void Device::requestVideoReset()

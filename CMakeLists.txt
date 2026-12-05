@@ -14,11 +14,12 @@ if (NOT QT_DESIRED_VERSION)
     set(QT_DESIRED_VERSION ${QT_VERSION_MAJOR})
 endif()
 
-find_package(Qt${QT_DESIRED_VERSION} REQUIRED COMPONENTS Widgets Network)
+find_package(Qt${QT_DESIRED_VERSION} REQUIRED COMPONENTS Widgets Network Multimedia)
 
 set(LINK_LIBS
     Qt${QT_DESIRED_VERSION}::Widgets
     Qt${QT_DESIRED_VERSION}::Network
+    Qt${QT_DESIRED_VERSION}::Multimedia
 )
 
 # check arch
@@ -122,6 +123,8 @@ set(QSC_DEVICE_SOURCES
     src/device/demuxer/demuxer.cpp
     src/device/demuxer/audiodemuxer.h
     src/device/demuxer/audiodemuxer.cpp
+    src/device/audio/audioplayer.h
+    src/device/audio/audioplayer.cpp
 )
 source_group(src/device FILES ${QSC_DEVICE_SOURCES})
 
@@ -161,6 +164,7 @@ target_include_directories(${QSC_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_include_directories(${QSC_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/device/controller/inputconvert/keymap)
 target_include_directories(${QSC_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/device/server)
 target_include_directories(${QSC_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/device/demuxer)
+target_include_directories(${QSC_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/device/audio)
 target_include_directories(${QSC_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/device/ui)
 target_include_directories(${QSC_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/device/recorder)
 target_include_directories(${QSC_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/devicemanage)
@@ -184,6 +188,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
         avcodec
         avutil
         swscale
+        swresample
     )
     # copy
     set(THIRD_PARTY_PATH "${CMAKE_CURRENT_SOURCE_DIR}/src/third_party")
@@ -219,7 +224,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
         avformat.58
         avcodec.58
         avutil.56
-        swscale.5
+        swscale
+        swresample.5
     )
 
     # VideoToolbox + CoreMedia + CoreVideo (Apple Silicon H.264 硬解)
@@ -256,6 +262,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         avcodec
         avutil
         swscale
+        swresample
         z
     )
 

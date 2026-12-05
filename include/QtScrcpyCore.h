@@ -141,6 +141,10 @@ public:
     virtual void installApkRequest(const QString &apkFile) = 0;
     virtual bool startRecording(const QString &fileName, const QString &format = "mp4") { Q_UNUSED(fileName); Q_UNUSED(format); return false; }
     virtual void stopRecording() {}
+    virtual void setAudioPlaybackEnabled(bool enabled) { Q_UNUSED(enabled); }
+    virtual bool isAudioPlaybackEnabled() const { return false; }
+    virtual void setAudioPlaybackVolume(qreal volume) { Q_UNUSED(volume); }
+    virtual bool hasAudioStream() const { return false; }
 
     virtual void screenshot() = 0;
     // Same as screenshot(), but saves into saveDir instead of the device's
