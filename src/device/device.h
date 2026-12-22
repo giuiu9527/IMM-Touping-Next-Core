@@ -77,11 +77,15 @@ public:
     void pushFileRequest(const QString &file, const QString &devicePath = "") override;
     void installApkRequest(const QString &apkFile) override;
     bool startRecording(const QString &fileName, const QString &format = "mp4") override;
+    bool startRecording(const QString &fileName, const QString &format, bool withAudio) override;
     void stopRecording() override;
     void setAudioPlaybackEnabled(bool enabled) override;
     bool isAudioPlaybackEnabled() const override;
     void setAudioPlaybackVolume(qreal volume) override;
     bool hasAudioStream() const override;
+    QString audioSource() const override;
+    bool isAudioStreamReady() const override;
+    bool hasRecordedAudio() const override;
 
     void screenshot() override;
     void screenshot(const QString &saveDir) override;
@@ -102,6 +106,7 @@ public:
 
 private:
     void initSignals();
+    bool audioReadyLocked() const;
     bool saveFrame(int width, int height, uint8_t* dataRGB32, const QString &saveDir = QString(), int cropTop = 0, int cropBottom = 0);
 
 private:
@@ -118,7 +123,9 @@ private:
     // getFrame/getConfigFrame run in the demuxer thread, while the IMM UI/API
     // starts and stops a recorder in the GUI thread.  Keep the hand-off
     // serialized so a packet cannot be queued after stopRecorder().
-    QMutex m_recorderMutex;
+    mutable QMutex m_recorderMutex;
+    QElapsedTimer m_lastAudioFrame;
+    bool m_lastRecordingHadAudio = false;
     AVPacket* m_lastConfigPacket = Q_NULLPTR;
     AVPacket* m_lastAudioConfigPacket = Q_NULLPTR;
     AVCodecID m_audioCodec = AV_CODEC_ID_NONE;

@@ -140,11 +140,19 @@ public:
     virtual void pushFileRequest(const QString &file, const QString &devicePath = "") = 0;
     virtual void installApkRequest(const QString &apkFile) = 0;
     virtual bool startRecording(const QString &fileName, const QString &format = "mp4") { Q_UNUSED(fileName); Q_UNUSED(format); return false; }
+    // A shared audio connection may be for PC playback only. Never fall
+    // back to a different track layout if an explicit request cannot be met.
+    virtual bool startRecording(const QString &fileName, const QString &format, bool withAudio) {
+        return withAudio == hasAudioStream() && startRecording(fileName, format);
+    }
     virtual void stopRecording() {}
     virtual void setAudioPlaybackEnabled(bool enabled) { Q_UNUSED(enabled); }
     virtual bool isAudioPlaybackEnabled() const { return false; }
     virtual void setAudioPlaybackVolume(qreal volume) { Q_UNUSED(volume); }
     virtual bool hasAudioStream() const { return false; }
+    virtual QString audioSource() const { return {}; }
+    virtual bool isAudioStreamReady() const { return false; }
+    virtual bool hasRecordedAudio() const { return false; }
 
     virtual void screenshot() = 0;
     // Same as screenshot(), but saves into saveDir instead of the device's

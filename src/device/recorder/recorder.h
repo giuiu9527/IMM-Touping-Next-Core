@@ -6,6 +6,7 @@
 #include <QString>
 #include <QThread>
 #include <QWaitCondition>
+#include <atomic>
 
 extern "C"
 {
@@ -36,6 +37,7 @@ public:
     void stopRecorder();
     bool push(const AVPacket *packet);
     bool pushAudio(const AVPacket *packet);
+    bool hasWrittenAudio() const { return m_audioWritten.load(); }
 
 private:
     const AVOutputFormat *findMuxer(const char *name);
@@ -58,6 +60,7 @@ private:
     QSize m_declaredFrameSize;
     AVCodecID m_audioCodec = AV_CODEC_ID_NONE;
     AVPacket *m_audioConfig = Q_NULLPTR;
+    std::atomic_bool m_audioWritten{false};
     qint64 m_audioPtsOrigin = AV_NOPTS_VALUE;
     bool m_headerWritten = false;
     // A dynamic recording can start between H.264 IDR frames.  Never write

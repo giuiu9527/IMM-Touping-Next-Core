@@ -48,7 +48,7 @@ AVPacket *Recorder::packetNew(const AVPacket *packet)
     }
 
     if (av_packet_ref(rec, packet)) {
-        delete rec;
+        av_packet_free(&rec);
         return Q_NULLPTR;
     }
     return rec;
@@ -86,6 +86,7 @@ void Recorder::setAudio(AVCodecID codec, const AVPacket *config)
 
 bool Recorder::open()
 {
+    if (m_audioCodec == AV_CODEC_ID_AAC && !m_audioConfig) return false;
     // codec
     const AVCodec* inputCodec = avcodec_find_decoder(AV_CODEC_ID_H264);
     if (!inputCodec) {
@@ -242,8 +243,11 @@ bool Recorder::write(AVPacket *packet)
         return true;
     }
 
+    const bool audio = packet->stream_index == 1;
     recorderRescalePacket(packet);
-    return av_interleaved_write_frame(m_formatCtx, packet) >= 0;
+    if (av_interleaved_write_frame(m_formatCtx, packet) < 0) return false;
+    if (audio) m_audioWritten.store(true);
+    return true;
 }
 
 const AVOutputFormat *Recorder::findMuxer(const char *name)
@@ -340,6 +344,7 @@ void Recorder::run()
             // finish the recording) before actually stopping
             if (m_stopped && m_queue.isEmpty()) {
                 AVPacket *last = m_previous;
+                m_previous = Q_NULLPTR;
                 if (last && m_videoStarted) {
                     last->pts -= ptsOrigin;
                     last->dts = last->pts;
@@ -363,56 +368,40 @@ void Recorder::run()
             rec = m_queue.dequeue();
         }
 
-        // recorder->previous is only written from this thread, no need to lock
+        // Write the video header immediately. Once an IDR arrives, accept
+        // audio even if a static display sends no second video frame.
         if (rec->stream_index == 1) {
-            // Keep audio aligned with the first independently decodable video
-            // frame.  Audio received while waiting for an IDR belongs before
-            // the recording timeline and must not create a silent/frozen lead.
-            if (!m_videoStarted) {
+            if (!m_videoStarted || rec->pts == AV_NOPTS_VALUE) {
                 packetDelete(rec);
                 continue;
             }
-            if (rec->pts != AV_NOPTS_VALUE) {
-                if (m_audioPtsOrigin == AV_NOPTS_VALUE) m_audioPtsOrigin = rec->pts;
-                rec->pts -= m_audioPtsOrigin; rec->dts = rec->pts;
-                if (!write(rec)) { packetDelete(rec); break; }
-            }
-            packetDelete(rec);
-            continue;
-        }
-        AVPacket *previous = m_previous;
-        m_previous = rec;
-
-        if (!previous) {
-            // we just received the first packet
-            continue;
-        }
-
-        // config packets have no PTS, we must ignore them
-        if (rec->pts != AV_NOPTS_VALUE && previous->pts != AV_NOPTS_VALUE) {
-            // we now know the duration of the previous packet
-            previous->duration = rec->pts - previous->pts;
-        }
-
-        if (previous->pts != AV_NOPTS_VALUE) {
+            if (m_audioPtsOrigin == AV_NOPTS_VALUE) m_audioPtsOrigin = rec->pts;
+            rec->pts -= m_audioPtsOrigin;
+            rec->dts = rec->pts;
+        } else if (rec->pts != AV_NOPTS_VALUE) {
             if (!m_videoStarted) {
-                if (!(previous->flags & AV_PKT_FLAG_KEY)) {
-                    packetDelete(previous);
+                if (!(rec->flags & AV_PKT_FLAG_KEY)) {
+                    packetDelete(rec);
                     continue;
                 }
-                ptsOrigin = previous->pts;
+                ptsOrigin = rec->pts;
                 m_videoStarted = true;
             }
-            previous->pts -= ptsOrigin;
-            previous->dts = previous->pts;
-        }        
-
-        bool ok = write(previous);
-        packetDelete(previous);
+            AVPacket *previous = m_previous;
+            m_previous = rec;
+            if (!previous) continue;
+            previous->duration = rec->pts - previous->pts;
+            rec = previous;
+            rec->pts -= ptsOrigin;
+            rec->dts = rec->pts;
+        }
+        const bool ok = write(rec);
+        packetDelete(rec);
         if (!ok) {
             qCritical("Could not record packet");
             QMutexLocker locker(&m_mutex);
             m_failed = true;
+            if (m_previous) { packetDelete(m_previous); m_previous = Q_NULLPTR; }
             // discard pending packets
             queueClear();
             break;
@@ -456,6 +445,7 @@ bool Recorder::push(const AVPacket *packet)
 
 bool Recorder::pushAudio(const AVPacket *packet)
 {
+    if (m_audioCodec == AV_CODEC_ID_NONE || packet->pts == AV_NOPTS_VALUE) return true;
     QMutexLocker locker(&m_mutex);
     if (m_stopped || m_failed) return false;
     AVPacket *rec = packetNew(packet);

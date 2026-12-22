@@ -252,10 +252,13 @@ void Device::initSignals()
                 QMutexLocker locker(&m_recorderMutex);
                 m_audioCodec = codec;
                 if (config) {
+                    m_lastAudioFrame.invalidate();
                     if (m_lastAudioConfigPacket) {
                         av_packet_free(&m_lastAudioConfigPacket);
                     }
                     m_lastAudioConfigPacket = av_packet_clone(packet);
+                } else if (packet->size > 0 && m_lastAudioConfigPacket) {
+                    m_lastAudioFrame.start();
                 }
                 if (m_recorder && !m_recorder->pushAudio(packet)) {
                     qCritical("Could not send audio packet to recorder");
@@ -264,6 +267,10 @@ void Device::initSignals()
             if (m_audioPlayer) {
                 m_audioPlayer->pushPacket(packet, config, codec);
             }
+        }, Qt::DirectConnection);
+        connect(m_audioStream, &AudioDemuxer::onStreamStop, this, [this]() {
+            QMutexLocker locker(&m_recorderMutex);
+            m_lastAudioFrame.invalidate();
         }, Qt::DirectConnection);
     }
 
@@ -537,18 +544,28 @@ void Device::disconnectDevice()
 
 bool Device::startRecording(const QString &fileName, const QString &format)
 {
+    return startRecording(fileName, format, m_params.recordAudio);
+}
+
+bool Device::startRecording(const QString &fileName, const QString &format, bool withAudio)
+{
     QMutexLocker locker(&m_recorderMutex);
     if (fileName.isEmpty() || m_recorder || m_recordFrameSize.isEmpty() || !m_lastConfigPacket) return false;
-    if (m_params.recordAudio && (!m_lastAudioConfigPacket || m_audioCodec != AV_CODEC_ID_AAC)) return false;
+    if (withAudio && !audioReadyLocked()) return false;
     auto *recorder = new Recorder(fileName, this);
     recorder->setFrameSize(m_recordFrameSize);
-    if (m_params.recordAudio) {
+    if (withAudio) {
         recorder->setAudio(m_audioCodec, m_lastAudioConfigPacket);
     }
     recorder->setFormat(format.toLower() == "mkv" ? Recorder::RECORDER_FORMAT_MKV : Recorder::RECORDER_FORMAT_MP4);
-    if (!recorder->open() || !recorder->startRecorder()) { recorder->close(); recorder->deleteLater(); return false; }
+    if (!recorder->open() || !recorder->push(m_lastConfigPacket) || !recorder->startRecorder()) {
+        recorder->close();
+        recorder->deleteLater();
+        return false;
+    }
+    m_lastRecordingHadAudio = false;
     m_recorder = recorder;
-    return m_recorder->push(m_lastConfigPacket);
+    return true;
 }
 
 void Device::stopRecording()
@@ -557,6 +574,7 @@ void Device::stopRecording()
     if (!m_recorder) return;
     if (m_recorder->isRunning()) { m_recorder->stopRecorder(); m_recorder->wait(); }
     m_recorder->close();
+    m_lastRecordingHadAudio = m_recorder->hasWrittenAudio();
     m_recorder->deleteLater();
     m_recorder = Q_NULLPTR;
 }
@@ -1019,6 +1037,32 @@ void Device::setAudioPlaybackVolume(qreal volume)
 bool Device::hasAudioStream() const
 {
     return m_params.recordAudio;
+}
+
+QString Device::audioSource() const
+{
+    return m_params.recordAudio ? m_params.recordAudioSource : QString();
+}
+
+bool Device::audioReadyLocked() const
+{
+    // Opening a socket (or receiving only the AAC header) does not mean
+    // Android is still sending media. Also detect a stalled TCP connection.
+    return m_params.recordAudio && m_audioCodec == AV_CODEC_ID_AAC
+           && m_lastAudioConfigPacket && m_lastAudioConfigPacket->size >= 2
+           && m_lastAudioFrame.isValid() && m_lastAudioFrame.elapsed() < 5000;
+}
+
+bool Device::isAudioStreamReady() const
+{
+    QMutexLocker locker(&m_recorderMutex);
+    return audioReadyLocked();
+}
+
+bool Device::hasRecordedAudio() const
+{
+    QMutexLocker locker(&m_recorderMutex);
+    return m_recorder ? m_recorder->hasWrittenAudio() : m_lastRecordingHadAudio;
 }
 
 void Device::requestVideoReset()

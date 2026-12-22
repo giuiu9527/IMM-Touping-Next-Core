@@ -452,6 +452,7 @@ void Server::onConnectTimer()
     bool success = false;
 
     VideoSocket *videoSocket = new VideoSocket();
+    VideoSocket *audioSocket = m_params.audio ? new VideoSocket() : nullptr;
     QTcpSocket *controlSocket = new QTcpSocket();
 
     videoSocket->connectToHost(QHostAddress::LocalHost, m_params.localPort);
@@ -462,6 +463,14 @@ void Server::onConnectTimer()
         goto result;
     }
 
+    // The server accepts video, optional audio, then control, in that order.
+    if (audioSocket) {
+        audioSocket->connectToHost(QHostAddress::LocalHost, m_params.localPort);
+        if (!audioSocket->waitForConnected(500)) {
+            qWarning("audio socket connect to server failed");
+            goto result;
+        }
+    }
     controlSocket->connectToHost(QHostAddress::LocalHost, m_params.localPort);
     if (!controlSocket->waitForConnected(500)) {
         // 连接到adb很快的，这里失败不重试
@@ -493,8 +502,7 @@ result:
     if (success) {
         stopConnectTimeoutTimer();
         m_videoSocket = videoSocket;
-        // devices will send 1 byte first on tunnel forward mode
-        controlSocket->read(1);
+        m_audioSocket = audioSocket;
         m_controlSocket = controlSocket;
         // we don't need the adb tunnel anymore
         disableTunnelForward();
@@ -507,6 +515,7 @@ result:
     if (videoSocket) {
         videoSocket->deleteLater();
     }
+    if (audioSocket) audioSocket->deleteLater();
     if (controlSocket) {
         controlSocket->deleteLater();
     }
