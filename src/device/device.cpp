@@ -387,17 +387,20 @@ void Device::initSignals()
     }
 
     if (m_stream) {
+        if (m_decoder) {
+            // Flush on the demuxer thread, in stream order with getFrame().
+            // A queued flush can race avcodec_send_packet() for the next session.
+            connect(m_stream, &Demuxer::sessionChanged, m_decoder,
+                    &IDecoder::onVideoSessionChanged, Qt::DirectConnection);
+        }
         connect(m_stream, &Demuxer::sessionChanged, this, [this](const QSize &size, bool clientResized) {
             qInfo() << "Video session changed to" << size << "client resized:" << clientResized;
-            if (m_decoder) {
-                m_decoder->onVideoSessionChanged(size);
-            }
             for (const auto& item : m_deviceObservers) {
                 item->onVideoSessionChanged(size, clientResized);
             }
             // Match scrcpy: Recorder keeps the initial session dimensions for
             // its single H.264 stream and does not restart on later sessions.
-        });
+        }, Qt::QueuedConnection);
         connect(m_stream, &Demuxer::onStreamStop, this, [this]() {
             disconnectDevice();
             qDebug() << "stream thread stop";
